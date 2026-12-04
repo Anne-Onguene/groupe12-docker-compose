@@ -2,6 +2,57 @@
 
 Membres : Salif, Serena, Anne
 
+## Partie 1 : architecture, démarrage et preuves (lot A)
+
+### Répartition
+- Salif : portail, serveurs web, démarrage (lot A)
+- Serena : reverse proxy, réseaux, port (lot B)
+- Anne : base de données, persistance, limites, dépôt Git (lot C)
+
+### Schéma d'architecture
+
+    Toi (navigateur ou curl)
+              |
+              |  port 8080 (seul port publié)
+              v
+         [ gateway ]  <- la porte d'entrée (Nginx 1.28.0)
+           /       \
+          /         \
+     web_net      admin_net
+        |              |
+    [web-a] [web-b]  [adminer]
+                       |
+                    data_net
+                       |
+                     [ db ]  <- MariaDB 11.4, volume db_data
+
+- web_net : gateway, web-a, web-b
+- admin_net : gateway, adminer
+- data_net : adminer, db
+- gateway et db n'ont aucun réseau en commun : la base n'est pas joignable depuis le proxy.
+- Adresses : http://localhost:8080 (portail), http://localhost:8080/sante (santé), http://db.localhost:8080 (Adminer).
+
+### Étapes de démarrage
+1. Cloner le dépôt : `git clone https://github.com/Anne-Onguene/groupe12-docker-compose.git`
+2. Entrer dans le dossier : `cd groupe12-docker-compose`
+3. Créer le fichier de paramètres : `cp .env.example .env`, puis remplacer les mots de passe d'exemple par de vrais mots de passe (le fichier .env n'est jamais envoyé sur Git).
+4. Démarrer : `docker compose up -d --build`
+5. Vérifier : `docker compose ps` doit montrer les 5 services, avec db en healthy.
+6. Si le port 8080 est déjà pris par un autre conteneur, l'arrêter avec `docker stop <nom>`, puis relancer `docker compose up -d`.
+
+### Image du portail
+portail/Dockerfile construit l'image portail-campus:1.0 à partir de nginx:1.28.0-alpine. Il copie index.html (page « Portail du campus - Groupe 12 ») et default.conf, qui ajoute l'en-tête `X-Served-By` avec le nom d'hôte du conteneur. web-a (build) et web-b utilisent la même image.
+
+### Test A : construction et accès
+- Commandes : `docker compose ps`, `docker compose images web-a web-b`, `curl -i http://127.0.0.1:8080/`, `curl -i http://127.0.0.1:8080/sante`, `curl -I -H "Host: db.localhost" http://127.0.0.1:8080/`
+- Résultat : les 5 services tournent (gateway, web-a, web-b, adminer, db en healthy). web-a et web-b ont le même IMAGE ID, 471b08605537. Le portail répond 200 OK avec X-Served-By, /sante répond « OK », db.localhost répond 200 OK (Adminer).
+- Ce que ça prouve : l'ensemble se construit et répond sur les trois adresses, et les deux serveurs sortent de la même image.
+
+### Test D : panne d'un serveur web
+- Commandes : `docker compose stop web-a`, puis 5 fois `curl -s -D - -o /dev/null http://127.0.0.1:8080/ | grep -i x-served-by`, puis `docker compose start web-a`
+- Résultat : les 5 réponses portent X-Served-By: web-b, sans erreur. web-a est ensuite relancé (Started).
+- Ce que ça prouve : le proxy envoie tout à web-b quand web-a est arrêté, le portail reste disponible.
+
 ## Partie 2 : limites et améliorations
 
 ### Que se passe-t-il si gateway s'arrête ?
