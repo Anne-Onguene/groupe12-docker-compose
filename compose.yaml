@@ -1,4 +1,39 @@
 services:
+  gateway:
+    image: nginx:1.28.0-alpine
+    depends_on:
+      - web-a
+      - web-b
+      - adminer
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./proxy/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - web_net
+      - admin_net
+    restart: unless-stopped
+
+  web-a:
+    build:
+      context: ./portail
+      dockerfile: Dockerfile
+    image: portail-campus:1.0
+    container_name: web-a
+    hostname: web-a
+    networks:
+      - web_net
+
+  web-b:
+    image: portail-campus:1.0
+    pull_policy: never
+    container_name: web-b
+    hostname: web-b
+    networks:
+      - web_net
+    depends_on:
+      - web-a
+
   db:
     image: mariadb:11.4
     environment:
@@ -26,6 +61,7 @@ services:
       - data_net
 
 networks:
+  web_net:
   admin_net:
   data_net:
 
