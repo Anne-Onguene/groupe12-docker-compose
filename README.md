@@ -80,3 +80,18 @@ Au premier démarrage, le service gateway restait à l'état Created et le port 
 - Résultat : la ligne est toujours présente après le redémarrage.
 - Ce que ça prouve : les données sont stockées dans le volume `db_data`, pas dans le conteneur.
 - Option `-v` : `docker compose down -v` supprimerait aussi le volume `db_data`, et donc toutes les données de la base seraient perdues.
+
+## Preuves du lot B : reverse proxy, réseaux, port
+
+### Test B : répartition
+- Commandes : 10 fois `curl -s -D - -o /dev/null http://127.0.0.1:8080/ | grep -i x-served-by`, puis `docker compose logs --tail 12 gateway`, puis `docker inspect -f '{{.Name}} {{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' web-a web-b`
+- Résultat : sur 10 requêtes, 4 ont été servies par web-a et 6 par web-b. Les deux premières sont allées à web-b, puis les réponses alternent. Les journaux de gateway montrent pour chaque requête `path=/`, `status=200`, `upstream_status=200` et l'adresse du serveur utilisé : 172.21.0.2 est web-a et 172.21.0.3 est web-b (adresses relevées avec docker inspect), ce qui correspond à l'en-tête X-Served-By reçu.
+- Ce que ça prouve : le proxy répartit les requêtes entre les deux serveurs, et le journal permet de savoir quel serveur a répondu à chaque requête.
+
+### Test C : réseaux et ports
+- Commandes : `docker network inspect` sur web_net, admin_net et data_net (avec le préfixe groupe12-docker-compose_), puis `docker compose ps --format "table {{.Service}}\t{{.Ports}}"`
+- Résultat : web_net contient gateway, web-a et web-b. admin_net contient gateway et adminer. data_net contient db et adminer. gateway et db n'ont aucun réseau en commun. Seul gateway publie un port : 127.0.0.1:8080->80/tcp. adminer, db, web-a et web-b n'exposent que leur port interne.
+- Ce que ça prouve : la base de données n'est pas joignable depuis gateway ni depuis l'extérieur, et le seul point d'entrée du système est le port 8080 de gateway, ouvert uniquement sur la machine locale.
+
+### Vérification du schéma
+Le schéma de la partie 1 correspond au déploiement réel : les trois réseaux, leurs membres et le port unique ont été relevés avec les commandes du test C.
